@@ -1,0 +1,780 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0,
+               maximum-scale=1.0, user-scalable=no">
+
+<title>SOS</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+
+    background: #111;
+    color: white;
+
+    font-family: Arial, sans-serif;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    text-align: center;
+    padding: 20px;
+}
+
+h1 {
+    font-size: 32px;
+    margin-bottom: 25px;
+}
+
+#sos {
+    width: 280px;
+    height: 280px;
+
+    border-radius: 50%;
+
+    border: 8px solid white;
+
+    background: #d50000;
+    color: white;
+
+    font-size: 70px;
+    font-weight: bold;
+
+    box-shadow:
+        0 0 25px red,
+        0 0 50px rgba(255,0,0,.5);
+
+    cursor: pointer;
+}
+
+#sos:active {
+    transform: scale(.94);
+}
+
+#sos:disabled {
+    opacity: .6;
+}
+
+#status {
+    margin-top: 30px;
+
+    min-height: 80px;
+
+    font-size: 24px;
+    font-weight: bold;
+}
+
+#confirmacao {
+    display: none;
+
+    background: #167c2b;
+
+    padding: 25px;
+
+    border-radius: 15px;
+
+    font-size: 30px;
+    font-weight: bold;
+
+    margin-top: 25px;
+}
+
+#novoSOS {
+    display: none;
+
+    margin-top: 25px;
+
+    padding: 18px 28px;
+
+    font-size: 20px;
+
+    border: none;
+    border-radius: 10px;
+
+    background: white;
+    color: #111;
+}
+
+.info {
+    margin-top: 20px;
+
+    font-size: 16px;
+    color: #ccc;
+
+    max-width: 350px;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<h1>PRECISA DE AJUDA?</h1>
+
+
+<button id="sos" onclick="iniciarSOS()">
+SOS
+</button>
+
+
+<div id="status">
+Pressione o botão SOS
+</div>
+
+
+<div id="confirmacao">
+✓ PEDIDO RECEBIDO<br><br>
+AJUDA A CAMINHO
+</div>
+
+
+<button id="novoSOS"
+        onclick="reiniciar()">
+
+ENVIAR NOVO SOS
+
+</button>
+
+
+<div class="info">
+O pedido será enviado com sua localização quando disponível.
+</div>
+
+
+<script>
+
+
+/* ==========================================
+   CONFIGURAÇÃO
+========================================== */
+
+
+/*
+   TÓPICO QUE VOCÊ RECEBE NO SEU CELULAR
+*/
+
+const TOPICO_SOS =
+    "sos-pai-ND84K7P2X51";
+
+
+/*
+   TÓPICO USADO PARA DEVOLVER
+   A CONFIRMAÇÃO AO CELULAR DO SEU PAI
+
+   IMPORTANTE:
+   deixe diferente do tópico acima.
+*/
+
+const TOPICO_CONFIRMACAO =
+    "sos-pai-resposta-R91X7K2M";
+
+
+let sosAtivo = false;
+
+let identificadorSOS = null;
+
+let receptorConfirmacao = null;
+
+
+/* ==========================================
+   HORÁRIO
+========================================== */
+
+function horarioAtual() {
+
+    return new Date().toLocaleString(
+        "pt-BR",
+        {
+            dateStyle: "short",
+            timeStyle: "medium"
+        }
+    );
+
+}
+
+
+/* ==========================================
+   GERAR IDENTIFICADOR DO PEDIDO
+========================================== */
+
+function gerarID() {
+
+    return (
+        Date.now().toString(36) +
+        Math.random()
+            .toString(36)
+            .substring(2,8)
+    );
+
+}
+
+
+/* ==========================================
+   BOTÃO SOS
+========================================== */
+
+function iniciarSOS() {
+
+    if (sosAtivo) {
+        return;
+    }
+
+    sosAtivo = true;
+
+    identificadorSOS = gerarID();
+
+    const botao =
+        document.getElementById("sos");
+
+    const status =
+        document.getElementById("status");
+
+    botao.disabled = true;
+
+    status.innerHTML =
+        "Obtendo localização...";
+
+
+    /*
+       COMEÇA A ESCUTAR SUA RESPOSTA
+       ANTES DE ENVIAR O SOS
+    */
+
+    ouvirConfirmacao();
+
+
+    /*
+       TENTA OBTER GPS
+    */
+
+    if (!navigator.geolocation) {
+
+        enviarSOS(null, null, null);
+
+        return;
+    }
+
+
+    navigator.geolocation.getCurrentPosition(
+
+        function(posicao) {
+
+            enviarSOS(
+                posicao.coords.latitude,
+                posicao.coords.longitude,
+                posicao.coords.accuracy
+            );
+
+        },
+
+
+        function(erro) {
+
+            /*
+               MESMO SE GPS FALHAR,
+               O SOS É ENVIADO
+            */
+
+            enviarSOS(
+                null,
+                null,
+                null
+            );
+
+        },
+
+
+        {
+            enableHighAccuracy: true,
+
+            timeout: 10000,
+
+            maximumAge: 30000
+        }
+
+    );
+
+}
+
+
+/* ==========================================
+   ENVIAR SOS
+========================================== */
+
+async function enviarSOS(
+    latitude,
+    longitude,
+    precisao
+) {
+
+    const status =
+        document.getElementById("status");
+
+
+    status.innerHTML =
+        "Enviando pedido de ajuda...";
+
+
+    let mapa = null;
+
+    let textoLocalizacao =
+        "Localização não disponível";
+
+
+    if (
+        latitude !== null &&
+        longitude !== null
+    ) {
+
+        mapa =
+            "https://www.google.com/maps/search/" +
+            "?api=1&query=" +
+            latitude +
+            "," +
+            longitude;
+
+
+        textoLocalizacao =
+
+            latitude.toFixed(6) +
+            ", " +
+            longitude.toFixed(6);
+
+
+        if (precisao) {
+
+            textoLocalizacao +=
+                "\nPrecisão aproximada: " +
+                Math.round(precisao) +
+                " metros";
+
+        }
+
+    }
+
+
+    let mensagem =
+
+        "SEU PAI ESTÁ PEDINDO AJUDA.\n\n" +
+
+        "Horário: " +
+        horarioAtual() +
+        "\n\n" +
+
+        "Localização:\n" +
+        textoLocalizacao +
+        "\n\n" +
+
+        "Código do pedido: " +
+        identificadorSOS;
+
+
+    /*
+       BOTÕES DA NOTIFICAÇÃO
+    */
+
+    let acoes = [];
+
+
+    /*
+       VER LOCALIZAÇÃO
+    */
+
+    if (mapa) {
+
+        acoes.push({
+
+            action: "view",
+
+            label:
+                "VER LOCALIZAÇÃO",
+
+            url:
+                mapa,
+
+            clear: false
+
+        });
+
+    }
+
+
+    /*
+       BOTÃO "ESTOU INDO"
+
+       QUANDO VOCÊ PRESSIONA,
+       O NTFY ENVIA UMA MENSAGEM
+       PARA O TÓPICO DE RESPOSTA.
+    */
+
+    const urlConfirmacao =
+
+        "https://ntfy.sh/" +
+        TOPICO_CONFIRMACAO;
+
+
+    acoes.push({
+
+        action:
+            "http",
+
+        label:
+            "ESTOU INDO",
+
+        url:
+            urlConfirmacao,
+
+        method:
+            "POST",
+
+        body:
+            "CONFIRMADO:" +
+            identificadorSOS,
+
+        clear:
+            true
+
+    });
+
+
+    const dados = {
+
+        topic:
+            TOPICO_SOS,
+
+        title:
+            "🚨 SOS - PAI",
+
+        message:
+            mensagem,
+
+        priority:
+            5,
+
+        tags: [
+            "rotating_light",
+            "warning"
+        ],
+
+        actions:
+            acoes
+    };
+
+
+    /*
+       SE HOUVER GPS,
+       TOCAR NA NOTIFICAÇÃO
+       TAMBÉM ABRE O MAPA
+    */
+
+    if (mapa) {
+
+        dados.click = mapa;
+
+    }
+
+
+    try {
+
+        const resposta =
+            await fetch(
+                "https://ntfy.sh",
+                {
+
+                    method:
+                        "POST",
+
+                    headers: {
+
+                        "Content-Type":
+                            "application/json"
+
+                    },
+
+                    body:
+                        JSON.stringify(dados)
+
+                }
+            );
+
+
+        if (!resposta.ok) {
+
+            throw new Error(
+                "Erro do servidor"
+            );
+
+        }
+
+
+        status.innerHTML =
+
+            "✓ PEDIDO ENVIADO<br>" +
+
+            "<small>" +
+            "Aguardando confirmação..." +
+            "</small>";
+
+
+        /*
+           VIBRAÇÃO PARA CONFIRMAR
+           QUE O BOTÃO FUNCIONOU
+        */
+
+        if (navigator.vibrate) {
+
+            navigator.vibrate([
+                400,
+                150,
+                400
+            ]);
+
+        }
+
+
+    }
+
+    catch (erro) {
+
+
+        status.innerHTML =
+
+            "⚠ ERRO AO ENVIAR<br>" +
+
+            "PRESSIONE NOVAMENTE";
+
+
+        document
+            .getElementById("sos")
+            .disabled = false;
+
+
+        sosAtivo = false;
+
+    }
+
+}
+
+
+/* ==========================================
+   OUVIR CONFIRMAÇÃO
+========================================== */
+
+function ouvirConfirmacao() {
+
+
+    /*
+       EventSource mantém conexão aberta
+       com o servidor ntfy.
+
+       Quando você apertar ESTOU INDO,
+       a mensagem chega aqui.
+    */
+
+
+    if (receptorConfirmacao) {
+
+        receptorConfirmacao.close();
+
+    }
+
+
+    receptorConfirmacao =
+        new EventSource(
+
+            "https://ntfy.sh/" +
+            TOPICO_CONFIRMACAO +
+            "/sse"
+
+        );
+
+
+    receptorConfirmacao.onmessage =
+        function(evento) {
+
+
+            try {
+
+
+                const dados =
+                    JSON.parse(evento.data);
+
+
+                /*
+                   IGNORAMOS EVENTOS
+                   QUE NÃO SÃO MENSAGENS
+                */
+
+                if (
+                    dados.event !==
+                    "message"
+                ) {
+
+                    return;
+
+                }
+
+
+                const respostaEsperada =
+
+                    "CONFIRMADO:" +
+                    identificadorSOS;
+
+
+                if (
+                    dados.message ===
+                    respostaEsperada
+                ) {
+
+
+                    mostrarConfirmacao();
+
+
+                }
+
+
+            }
+
+            catch (erro) {
+
+                console.log(
+                    "Erro ao interpretar resposta"
+                );
+
+            }
+
+        };
+
+}
+
+
+/* ==========================================
+   MOSTRAR AJUDA A CAMINHO
+========================================== */
+
+function mostrarConfirmacao() {
+
+
+    document
+        .getElementById("sos")
+        .style.display =
+        "none";
+
+
+    document
+        .getElementById("status")
+        .style.display =
+        "none";
+
+
+    document
+        .getElementById("confirmacao")
+        .style.display =
+        "block";
+
+
+    document
+        .getElementById("novoSOS")
+        .style.display =
+        "block";
+
+
+    if (navigator.vibrate) {
+
+        navigator.vibrate([
+
+            700,
+            200,
+            700,
+            200,
+            700
+
+        ]);
+
+    }
+
+
+    /*
+       PARA DE ESCUTAR APÓS
+       RECEBER A CONFIRMAÇÃO
+    */
+
+    if (receptorConfirmacao) {
+
+        receptorConfirmacao.close();
+
+    }
+
+}
+
+
+/* ==========================================
+   NOVO PEDIDO
+========================================== */
+
+function reiniciar() {
+
+
+    sosAtivo = false;
+
+    identificadorSOS = null;
+
+
+    document
+        .getElementById("confirmacao")
+        .style.display =
+        "none";
+
+
+    document
+        .getElementById("novoSOS")
+        .style.display =
+        "none";
+
+
+    document
+        .getElementById("sos")
+        .style.display =
+        "block";
+
+
+    document
+        .getElementById("sos")
+        .disabled =
+        false;
+
+
+    document
+        .getElementById("status")
+        .style.display =
+        "block";
+
+
+    document
+        .getElementById("status")
+        .innerHTML =
+        "Pressione o botão SOS";
+
+}
+
+
+</script>
+
+</body>
+
+</html>
